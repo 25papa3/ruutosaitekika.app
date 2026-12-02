@@ -1,0 +1,1852 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>関東駅巡りルート最適化プランナー</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    #map {
+      height: 360px;
+      width: 100%;
+      z-index: 1;
+    }
+    @media (min-width: 1024px) {
+      #map {
+        height: 410px;
+      }
+    }
+    .custom-pin {
+      background: transparent;
+      border: none;
+    }
+    .pin-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      font-weight: 700;
+      font-size: 13px;
+      color: #ffffff;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 8px rgba(15, 23, 42, 0.35);
+      transition: transform 0.15s ease;
+    }
+    .pin-badge:hover {
+      transform: scale(1.12);
+    }
+    .pin-start {
+      background: linear-gradient(135deg, #059669, #10b981);
+    }
+    .pin-stop {
+      background: linear-gradient(135deg, #2563eb, #4f46e5);
+    }
+    .pin-end {
+      background: linear-gradient(135deg, #e11d48, #f43f5e);
+    }
+    .station-label-tooltip {
+      background: rgba(15, 23, 42, 0.88);
+      border: none;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .station-label-tooltip::before {
+      display: none;
+    }
+    .scrollbar-thin::-webkit-scrollbar {
+      width: 6px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm">
+          <i data-lucide="train-front" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">関東駅巡りルート最適化プランナー</h1>
+          <p class="text-xs text-slate-500">スタート駅・訪問駅・滞在時間・日程条件から利用路線と発着時刻を案内</p>
+        </div>
+      </div>
+      <div class="text-xs text-slate-500 flex items-center gap-1.5">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+        関東7都県（東京・神奈川・千葉・埼玉・茨城・栃木・群馬）対応
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- Left Panel: Inputs -->
+    <section class="lg:col-span-5 space-y-4">
+
+      <!-- Start Station & Schedule Conditions Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold">S</span>
+            出発・日程条件の設定
+          </h2>
+          <span id="start-status-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">未設定</span>
+        </div>
+
+        <!-- Start Station -->
+        <div class="relative">
+          <label for="start-station-input" class="block text-xs font-semibold text-slate-600 mb-1">スタート駅名</label>
+          <div class="relative">
+            <input
+              type="text"
+              id="start-station-input"
+              placeholder="駅名を入力して選択（例: 東京、横浜、大宮...）"
+              autocomplete="off"
+              class="w-full pl-8 pr-8 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            />
+            <i data-lucide="map-pin" class="w-4 h-4 text-emerald-600 absolute left-2.5 top-2.5"></i>
+            <button type="button" id="btn-search-start-api" title="関東全駅から検索" class="absolute right-2 top-2 text-slate-400 hover:text-emerald-600">
+              <i data-lucide="search" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <div id="start-suggestions" class="hidden absolute z-40 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto scrollbar-thin"></div>
+        </div>
+
+        <!-- Start Date & Departure Time -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="start-date" class="block text-xs font-semibold text-slate-600 mb-1">出発日</label>
+            <input
+              type="date"
+              id="start-date"
+              value="2026-12-01"
+              class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label for="departure-time" class="block text-xs font-semibold text-slate-600 mb-1">出発時刻</label>
+            <input
+              type="time"
+              id="departure-time"
+              value="09:00"
+              class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        <!-- Multi-day Schedule Option -->
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="calendar-days" class="w-3.5 h-3.5 text-indigo-600"></i>
+              複数日行程（日跨ぎ設定）
+            </span>
+            <div class="grid grid-cols-2 bg-slate-200/80 p-0.5 rounded-lg">
+              <button type="button" id="schedule-single" class="text-[11px] font-semibold px-2.5 py-1 rounded-md transition bg-white text-indigo-700 shadow-sm">
+                連続計算
+              </button>
+              <button type="button" id="schedule-multiday" class="text-[11px] font-semibold px-2.5 py-1 rounded-md transition text-slate-600 hover:text-slate-900">
+                複数日分割
+              </button>
+            </div>
+          </div>
+
+          <div id="multiday-options" class="hidden grid grid-cols-2 gap-2.5 pt-1 border-t border-slate-200">
+            <div>
+              <label for="day-end-time" class="block text-[11px] font-medium text-slate-600 mb-1">1日の終了目安</label>
+              <input
+                type="time"
+                id="day-end-time"
+                value="20:00"
+                class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label for="next-day-start-time" class="block text-[11px] font-medium text-slate-600 mb-1">翌日以降の出発時刻</label>
+              <input
+                type="time"
+                id="next-day-start-time"
+                value="09:00"
+                class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <p class="col-span-2 text-[10px] text-slate-500">
+              終了目安時刻を超える場合、自動的に翌日の出発時刻へ繰り越して日程を分割します。
+            </p>
+          </div>
+        </div>
+
+        <!-- Route Mode & Speed Profile -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <span class="block text-xs font-semibold text-slate-600 mb-1">巡回モード</span>
+            <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl">
+              <button type="button" id="mode-oneway" class="text-xs font-semibold py-1.5 rounded-lg transition bg-white text-emerald-700 shadow-sm">
+                片道（最適順）
+              </button>
+              <button type="button" id="mode-roundtrip" class="text-xs font-semibold py-1.5 rounded-lg transition text-slate-600 hover:text-slate-900">
+                スタートへ戻る
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label for="speed-profile" class="block text-xs font-semibold text-slate-600 mb-1">列車種別・速度目安</label>
+            <select id="speed-profile" class="w-full px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 h-[34px]">
+              <option value="standard">普通・快速（在来線・私鉄・乗換込）</option>
+              <option value="rapid">特急・新幹線優先（広域移動向け）</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Add Stop Stations Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="list-plus" class="w-4 h-4 text-blue-600"></i>
+            訪問したい駅を追加（複数入力）
+          </h2>
+          <span id="stop-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">0駅</span>
+        </div>
+
+        <!-- Search & Add Stop -->
+        <div class="relative flex gap-2">
+          <div class="relative flex-1">
+            <input
+              type="text"
+              id="add-station-input"
+              placeholder="駅名を入力して候補から選択・追加"
+              autocomplete="off"
+              class="w-full pl-8 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            />
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5"></i>
+            <div id="add-suggestions" class="hidden absolute z-40 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto scrollbar-thin"></div>
+          </div>
+          <button type="button" id="btn-add-station" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1 shrink-0">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            追加
+          </button>
+        </div>
+
+        <!-- Bulk Stay Time & Clear -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-xs text-slate-500">滞在時間一括:</span>
+            <button type="button" data-bulk-stay="30" class="bulk-stay-btn text-[11px] px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">30分</button>
+            <button type="button" data-bulk-stay="60" class="bulk-stay-btn text-[11px] px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">1時間</button>
+            <button type="button" data-bulk-stay="120" class="bulk-stay-btn text-[11px] px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">2時間</button>
+            <button type="button" data-bulk-stay="180" class="bulk-stay-btn text-[11px] px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">3時間</button>
+          </div>
+          <button type="button" id="btn-clear-stops" class="text-xs text-rose-600 hover:text-rose-700 font-medium flex items-center gap-1">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            全削除
+          </button>
+        </div>
+
+        <!-- Added Stops List -->
+        <div id="stops-list" class="space-y-2.5 max-h-[400px] overflow-y-auto pr-1 scrollbar-thin"></div>
+      </div>
+
+    </section>
+
+    <!-- Right Panel: Map & Optimized Route -->
+    <section class="lg:col-span-7 space-y-4">
+
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-emerald-600"></i>
+            総所要時間・日程
+          </div>
+          <div id="kpi-total-time" class="text-lg sm:text-xl font-bold text-slate-900 mt-1">--</div>
+          <div id="kpi-end-time" class="text-[11px] text-slate-500 mt-0.5">終了予定 --:--</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+            <i data-lucide="train" class="w-3.5 h-3.5 text-blue-600"></i>
+            推定移動時間
+          </div>
+          <div id="kpi-travel-time" class="text-lg sm:text-xl font-bold text-blue-700 mt-1">--</div>
+          <div id="kpi-distance" class="text-[11px] text-slate-500 mt-0.5">総距離 -- km</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+            <i data-lucide="coffee" class="w-3.5 h-3.5 text-amber-600"></i>
+            合計滞在時間
+          </div>
+          <div id="kpi-stay-time" class="text-lg sm:text-xl font-bold text-amber-700 mt-1">--</div>
+          <div id="kpi-stop-count" class="text-[11px] text-slate-500 mt-0.5">訪問 0駅</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center gap-1">
+            <i data-lucide="credit-card" class="w-3.5 h-3.5 text-indigo-600"></i>
+            合計IC運賃（電子マネー）
+          </div>
+          <div id="kpi-total-fare" class="text-lg sm:text-xl font-bold text-indigo-700 mt-1">--</div>
+          <div id="kpi-fare-note" class="text-[11px] text-slate-500 mt-0.5">Suica / PASMO目安</div>
+        </div>
+      </div>
+
+      <!-- Map Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+              <i data-lucide="map" class="w-4 h-4 text-emerald-600"></i>
+              最適巡回ルートマップ
+            </h2>
+            <span class="hidden sm:inline-flex items-center gap-2 text-[11px] text-slate-500 ml-2">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>スタート</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>経由駅</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>最終駅</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="btn-tile-topo" class="text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">標準地形</button>
+            <button type="button" id="btn-tile-street" class="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200">街路図</button>
+            <button type="button" id="btn-fit-bounds" class="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-1">
+              <i data-lucide="maximize-2" class="w-3 h-3"></i>
+              全体表示
+            </button>
+          </div>
+        </div>
+        <div id="map"></div>
+      </div>
+
+      <!-- Optimal Itinerary Timeline -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                <i data-lucide="route" class="w-4 h-4 text-blue-600"></i>
+                想定行程タイムライン（利用路線・時刻・IC運賃）
+              </h2>
+              <span id="algo-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">待機中</span>
+              <span id="savings-badge" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700"></span>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              各区間の利用予定路線・電子マネー（IC）運賃目安を表示しています。路線名や運賃は区間ごとに直接編集可能です。
+            </p>
+          </div>
+          <button type="button" id="btn-copy-route" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            行程をコピー
+          </button>
+        </div>
+
+        <div id="timeline-container" class="space-y-0"></div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-3 px-4 text-center text-[11px] text-slate-400">
+    関東圏駅座標データ内蔵 ＋ 任意駅検索（<a href="https://express.heartrails.com/" target="_blank" rel="noopener noreferrer" class="underline hover:text-slate-600">HeartRails Express</a> API連携） / 地図タイル: Esri ArcGIS Online
+  </footer>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toast-msg">通知</span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ツール検証済み 関東主要駅データベース（路線配列付き・55駅）
+    // =========================================================================
+    const BUILTIN_STATIONS = [
+      // 山手線 30駅
+      { id: 'tokyo', name: '東京', yomi: 'とうきょう', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR中央線', 'JR東海道線', 'JR横須賀線', 'JR総武線快速', 'JR京葉線', 'JR東北・上越新幹線', '東京メトロ丸ノ内線'], lat: 35.681382, lng: 139.766084 },
+      { id: 'yurakucho', name: '有楽町', yomi: 'ゆうらくちょう', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', '東京メトロ有楽町線'], lat: 35.675069, lng: 139.763328 },
+      { id: 'shimbashi', name: '新橋', yomi: 'しんばし', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR東海道線', 'JR横須賀線', '東京メトロ銀座線', '都営浅草線', 'ゆりかもめ'], lat: 35.665498, lng: 139.75964 },
+      { id: 'hamamatsucho', name: '浜松町', yomi: 'はままつちょう', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', '東京モノレール'], lat: 35.655646, lng: 139.756749 },
+      { id: 'tamachi', name: '田町', yomi: 'たまち', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線'], lat: 35.645736, lng: 139.747575 },
+      { id: 'takanawa_gw', name: '高輪ゲートウェイ', yomi: 'たかなわげーとうぇい', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線'], lat: 35.635407, lng: 139.740662 },
+      { id: 'shinagawa', name: '品川', yomi: 'しながわ', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR東海道線', 'JR横須賀線', '京急本線', '東海道新幹線'], lat: 35.630152, lng: 139.74044 },
+      { id: 'osaki', name: '大崎', yomi: 'おおさき', pref: '東京都', lines: ['JR山手線', 'JR埼京線', 'JR湘南新宿ライン', 'りんかい線'], lat: 35.6197, lng: 139.728553 },
+      { id: 'gotanda', name: '五反田', yomi: 'ごたんだ', pref: '東京都', lines: ['JR山手線', '東急池上線', '都営浅草線'], lat: 35.626446, lng: 139.723444 },
+      { id: 'meguro', name: '目黒', yomi: 'めぐろ', pref: '東京都', lines: ['JR山手線', '東急目黒線', '東京メトロ南北線', '都営三田線'], lat: 35.633998, lng: 139.715828 },
+      { id: 'ebisu', name: '恵比寿', yomi: 'えびす', pref: '東京都', lines: ['JR山手線', 'JR埼京線', 'JR湘南新宿ライン', '東京メトロ日比谷線'], lat: 35.64669, lng: 139.710106 },
+      { id: 'shibuya', name: '渋谷', yomi: 'しぶや', pref: '東京都', lines: ['JR山手線', 'JR埼京線', 'JR湘南新宿ライン', '東急東横線', '東急田園都市線', '京王井の頭線', '東京メトロ銀座線', '東京メトロ半蔵門線', '東京メトロ副都心線'], lat: 35.658517, lng: 139.701334 },
+      { id: 'harajuku', name: '原宿', yomi: 'はらじゅく', pref: '東京都', lines: ['JR山手線', '東京メトロ千代田線', '東京メトロ副都心線'], lat: 35.670168, lng: 139.702687 },
+      { id: 'yoyogi', name: '代々木', yomi: 'よよぎ', pref: '東京都', lines: ['JR山手線', 'JR中央・総武線', '都営大江戸線'], lat: 35.683061, lng: 139.702042 },
+      { id: 'shinjuku', name: '新宿', yomi: 'しんじゅく', pref: '東京都', lines: ['JR山手線', 'JR中央線', 'JR中央・総武線', 'JR埼京線', 'JR湘南新宿ライン', '小田急小田原線', '京王線', '東京メトロ丸ノ内線', '都営大江戸線'], lat: 35.690921, lng: 139.700258 },
+      { id: 'shin_okubo', name: '新大久保', yomi: 'しんおおくぼ', pref: '東京都', lines: ['JR山手線'], lat: 35.701306, lng: 139.700044 },
+      { id: 'takadanobaba', name: '高田馬場', yomi: 'たかだのばば', pref: '東京都', lines: ['JR山手線', '西武新宿線', '東京メトロ東西線'], lat: 35.712285, lng: 139.703782 },
+      { id: 'mejiro', name: '目白', yomi: 'めじろ', pref: '東京都', lines: ['JR山手線'], lat: 35.721204, lng: 139.706587 },
+      { id: 'ikebukuro', name: '池袋', yomi: 'いけぶくろ', pref: '東京都', lines: ['JR山手線', 'JR埼京線', 'JR湘南新宿ライン', '東武東上線', '西武池袋線', '東京メトロ丸ノ内線', '東京メトロ有楽町線', '東京メトロ副都心線'], lat: 35.728926, lng: 139.71038 },
+      { id: 'otsuka', name: '大塚', yomi: 'おおつか', pref: '東京都', lines: ['JR山手線', '都電荒川線'], lat: 35.731401, lng: 139.728662 },
+      { id: 'sugamo', name: '巣鴨', yomi: 'すがも', pref: '東京都', lines: ['JR山手線', '都営三田線'], lat: 35.733492, lng: 139.739345 },
+      { id: 'komagome', name: '駒込', yomi: 'こまごめ', pref: '東京都', lines: ['JR山手線', '東京メトロ南北線'], lat: 35.736489, lng: 139.746875 },
+      { id: 'tabata', name: '田端', yomi: 'たばた', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線'], lat: 35.738062, lng: 139.76086 },
+      { id: 'nishi_nippori', name: '西日暮里', yomi: 'にしにっぽり', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', '東京メトロ千代田線'], lat: 35.732135, lng: 139.766787 },
+      { id: 'nippori', name: '日暮里', yomi: 'にっぽり', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR常磐線', '京成本線'], lat: 35.727772, lng: 139.770987 },
+      { id: 'uguisudani', name: '鶯谷', yomi: 'うぐいすだに', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線'], lat: 35.720495, lng: 139.778837 },
+      { id: 'ueno', name: '上野', yomi: 'うえの', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR宇都宮線', 'JR高崎線', 'JR常磐線', 'JR東北・上越新幹線', '東京メトロ銀座線', '東京メトロ日比谷線', '京成本線'], lat: 35.713768, lng: 139.777254 },
+      { id: 'okachimachi', name: '御徒町', yomi: 'おかちまち', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線'], lat: 35.707438, lng: 139.774632 },
+      { id: 'akihabara', name: '秋葉原', yomi: 'あきはばら', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR中央・総武線', '東京メトロ日比谷線', 'つくばエクスプレス'], lat: 35.698683, lng: 139.774219 },
+      { id: 'kanda', name: '神田', yomi: 'かんだ', pref: '東京都', lines: ['JR山手線', 'JR京浜東北線', 'JR中央線', '東京メトロ銀座線'], lat: 35.69169, lng: 139.770883 },
+
+      // 都内主要駅
+      { id: 'asakusa', name: '浅草', yomi: 'あさくさ', pref: '東京都', lines: ['東京メトロ銀座線', '都営浅草線', '東武スカイツリーライン', 'つくばエクスプレス'], lat: 35.7107, lng: 139.797703 },
+      { id: 'oshiage', name: '押上[スカイツリー前]', yomi: 'おしあげ すかいつりー', pref: '東京都', lines: ['東京メトロ半蔵門線', '都営浅草線', '京成押上線', '東武スカイツリーライン'], lat: 35.710888, lng: 139.813093 },
+      { id: 'ginza', name: '銀座', yomi: 'ぎんざ', pref: '東京都', lines: ['東京メトロ銀座線', '東京メトロ丸ノ内線', '東京メトロ日比谷線'], lat: 35.672996, lng: 139.763833 },
+      { id: 'roppongi', name: '六本木', yomi: 'ろっぽんぎ', pref: '東京都', lines: ['東京メトロ日比谷線', '都営大江戸線'], lat: 35.662685, lng: 139.731131 },
+      { id: 'omotesando', name: '表参道', yomi: 'おもてさんどう', pref: '東京都', lines: ['東京メトロ銀座線', '東京メトロ千代田線', '東京メトロ半蔵門線'], lat: 35.665295, lng: 139.712604 },
+      { id: 'tokyo_teleport', name: '東京テレポート', yomi: 'とうきょうてれぽーと おだいば', pref: '東京都', lines: ['りんかい線'], lat: 35.627526, lng: 139.778848 },
+      { id: 'kitasenju', name: '北千住', yomi: 'きたせんじゅ', pref: '東京都', lines: ['JR常磐線', '東京メトロ千代田線', '東京メトロ日比谷線', '東武スカイツリーライン', 'つくばエクスプレス'], lat: 35.749639, lng: 139.805177 },
+      { id: 'kinshicho', name: '錦糸町', yomi: 'きんしちょう', pref: '東京都', lines: ['JR中央・総武線', 'JR総武線快速', '東京メトロ半蔵門線'], lat: 35.696755, lng: 139.814007 },
+      { id: 'nakano', name: '中野', yomi: 'なかの', pref: '東京都', lines: ['JR中央線', 'JR中央・総武線', '東京メトロ東西線'], lat: 35.705816, lng: 139.66594 },
+      { id: 'shimokitazawa', name: '下北沢', yomi: 'しもきたざわ', pref: '東京都', lines: ['小田急小田原線', '京王井の頭線'], lat: 35.661605, lng: 139.666747 },
+      { id: 'jiyugaoka', name: '自由が丘', yomi: 'じゆうがおか', pref: '東京都', lines: ['東急東横線', '東急大井町線'], lat: 35.607366, lng: 139.668751 },
+      { id: 'akabane', name: '赤羽', yomi: 'あかばね', pref: '東京都', lines: ['JR京浜東北線', 'JR宇都宮線', 'JR高崎線', 'JR埼京線', 'JR湘南新宿ライン'], lat: 35.778199, lng: 139.720649 },
+      { id: 'kichijoji', name: '吉祥寺', yomi: 'きちじょうじ', pref: '東京都', lines: ['JR中央線', 'JR中央・総武線', '京王井の頭線'], lat: 35.703085, lng: 139.579775 },
+      { id: 'tachikawa', name: '立川', yomi: 'たちかわ', pref: '東京都', lines: ['JR中央線', 'JR青梅線', 'JR南武線'], lat: 35.697806, lng: 139.413775 },
+      { id: 'hachioji', name: '八王子', yomi: 'はちおうじ', pref: '東京都', lines: ['JR中央線', 'JR横浜線', 'JR八高線'], lat: 35.655425, lng: 139.339275 },
+      { id: 'machida', name: '町田', yomi: 'まちだ', pref: '東京都', lines: ['JR横浜線', '小田急小田原線'], lat: 35.541994, lng: 139.445471 },
+      { id: 'haneda', name: '羽田空港第1・第2ターミナル', yomi: 'はねだくうこう', pref: '東京都', lines: ['京急空港線', '東京モノレール'], lat: 35.549931, lng: 139.786383 },
+
+      // 神奈川・千葉・埼玉・北関東
+      { id: 'yokohama', name: '横浜', yomi: 'よこはま', pref: '神奈川県', lines: ['JR東海道線', 'JR京浜東北線', 'JR横須賀線', 'JR湘南新宿ライン', 'JR横浜線', '東急東横線', '京急本線', '相鉄本線'], lat: 35.465767, lng: 139.622249 },
+      { id: 'kawasaki', name: '川崎', yomi: 'かわさき', pref: '神奈川県', lines: ['JR東海道線', 'JR京浜東北線', 'JR南武線', '京急本線'], lat: 35.53142, lng: 139.69686 },
+      { id: 'musashikosugi', name: '武蔵小杉', yomi: 'むさしこすぎ', pref: '神奈川県', lines: ['東急東横線', '東急目黒線', 'JR南武線', 'JR横須賀線', 'JR湘南新宿ライン'], lat: 35.574819, lng: 139.663336 },
+      { id: 'kamakura', name: '鎌倉', yomi: 'かまくら', pref: '神奈川県', lines: ['JR横須賀線', 'JR湘南新宿ライン', '江ノ島電鉄'], lat: 35.318934, lng: 139.550423 },
+      { id: 'fujisawa', name: '藤沢', yomi: 'ふじさわ', pref: '神奈川県', lines: ['JR東海道線', 'JR湘南新宿ライン', '小田急江ノ島線', '江ノ島電鉄'], lat: 35.338844, lng: 139.487307 },
+      { id: 'odawara', name: '小田原', yomi: 'おだわら', pref: '神奈川県', lines: ['JR東海道線', '東海道新幹線', '小田急小田原線', '箱根登山鉄道'], lat: 35.256246, lng: 139.154674 },
+      { id: 'maihama', name: '舞浜', yomi: 'まいはま', pref: '千葉県', lines: ['JR京葉線'], lat: 35.636286, lng: 139.883482 },
+      { id: 'funabashi', name: '船橋', yomi: 'ふなばし', pref: '千葉県', lines: ['JR中央・総武線', 'JR総武線快速', '京成本線', '東武アーバンパークライン'], lat: 35.701632, lng: 139.985358 },
+      { id: 'chiba', name: '千葉', yomi: 'ちば', pref: '千葉県', lines: ['JR中央・総武線', 'JR総武線快速', 'JR外房線', 'JR内房線', '京成千葉線'], lat: 35.61325, lng: 140.113361 },
+      { id: 'kashiwa', name: '柏', yomi: 'かしわ', pref: '千葉県', lines: ['JR常磐線', '東武アーバンパークライン'], lat: 35.862481, lng: 139.971013 },
+      { id: 'narita_airport', name: '成田空港', yomi: 'なりたくうこう', pref: '千葉県', lines: ['JR成田線', '京成本線', '京成成田スカイアクセス'], lat: 35.764472, lng: 140.384849 },
+      { id: 'urawa', name: '浦和', yomi: 'うらわ', pref: '埼玉県', lines: ['JR京浜東北線', 'JR宇都宮線', 'JR高崎線', 'JR湘南新宿ライン'], lat: 35.858664, lng: 139.657399 },
+      { id: 'omiya', name: '大宮', yomi: 'おおみや', pref: '埼玉県', lines: ['JR京浜東北線', 'JR宇都宮線', 'JR高崎線', 'JR埼京線', 'JR湘南新宿ライン', 'JR川越線', 'JR東北・上越新幹線', '東武アーバンパークライン'], lat: 35.906266, lng: 139.623602 },
+      { id: 'kawagoe', name: '川越', yomi: 'かわごえ', pref: '埼玉県', lines: ['JR川越線', '東武東上線'], lat: 35.907122, lng: 139.482913 },
+      { id: 'mito', name: '水戸', yomi: 'みと', pref: '茨城県', lines: ['JR常磐線', 'JR水郡線'], lat: 36.370819, lng: 140.476199 },
+      { id: 'utsunomiya', name: '宇都宮', yomi: 'うつのみや', pref: '栃木県', lines: ['JR宇都宮線', 'JR東北・上越新幹線'], lat: 36.559056, lng: 139.898357 },
+      { id: 'takasaki', name: '高崎', yomi: 'たかさき', pref: '群馬県', lines: ['JR高崎線', 'JR東北・上越新幹線'], lat: 36.322465, lng: 139.01263 }
+    ].map(s => ({ ...s, line: s.lines.join('・') }));
+
+    const KANTO_PREFS = ['東京都', '神奈川県', '千葉県', '埼玉県', '茨城県', '栃木県', '群馬県'];
+    const HUB_STATION_IDS = ['tokyo', 'shinjuku', 'shibuya', 'ikebukuro', 'shinagawa', 'ueno', 'akihabara', 'omiya', 'yokohama', 'kitasenju', 'shimbashi'];
+
+    // =========================================================================
+    // 2. アプリ状態管理（プレ入力なし・クリーン初期状態）
+    // =========================================================================
+    const state = {
+      stationCatalog: [...BUILTIN_STATIONS],
+      startStationId: null,
+      startDate: '2026-12-01',
+      departureTime: '09:00',
+      multiDayMode: false,
+      dayEndTime: '20:00',
+      nextDayStartTime: '09:00',
+      roundTrip: false,
+      speedProfile: 'standard',
+      stops: [], // { uid, stationId, stayMin }
+      customTrainNotes: {}, // key: `${fromId}_${toId}` -> custom train string
+      customFares: {}, // key: `${fromId}_${toId}` -> custom IC fare in yen
+      tileType: 'topo',
+      lastResult: null
+    };
+
+    let map = null;
+    let tileLayer = null;
+    let routeLayerGroup = null;
+    let uidCounter = 1;
+
+    // =========================================================================
+    // 3. ユーティリティ & 路線特定ロジック
+    // =========================================================================
+    function getStationById(id) {
+      if (!id) return null;
+      return state.stationCatalog.find(s => s.id === id) || null;
+    }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getLinesArray(station) {
+      if (!station) return [];
+      if (Array.isArray(station.lines) && station.lines.length > 0) return station.lines;
+      if (station.line) return station.line.split(/[・,、/]/).map(s => s.trim()).filter(Boolean);
+      return [];
+    }
+
+    // 2駅間の利用予定路線・列車種別を特定
+    function inferRailRoute(stationA, stationB, profile, straightKm) {
+      const linesA = getLinesArray(stationA);
+      const linesB = getLinesArray(stationB);
+      const common = linesA.filter(l => linesB.includes(l));
+
+      const trainType = profile === 'rapid'
+        ? (straightKm > 35 ? '新幹線・特急' : '快速・急行')
+        : (straightKm > 25 ? '快速・普通' : '各駅停車・普通');
+
+      if (common.length > 0) {
+        // 新幹線が共通かつ長距離なら優先
+        let chosen = common[0];
+        if (profile === 'rapid' && straightKm > 35) {
+          const shinkansen = common.find(l => l.includes('新幹線'));
+          if (shinkansen) chosen = shinkansen;
+        } else {
+          const nonShinkansen = common.find(l => !l.includes('新幹線'));
+          if (nonShinkansen) chosen = nonShinkansen;
+        }
+        return {
+          isDirect: true,
+          summary: `${chosen}（直通 / ${trainType}）`,
+          shortLine: chosen
+        };
+      }
+
+      // ハブ駅経由での1回乗換候補を探索
+      let bestHub = null;
+      let bestScore = Infinity;
+      let bestLine1 = '';
+      let bestLine2 = '';
+
+      HUB_STATION_IDS.forEach(hubId => {
+        if (hubId === stationA.id || hubId === stationB.id) return;
+        const hub = getStationById(hubId);
+        if (!hub) return;
+        const hubLines = getLinesArray(hub);
+        const l1 = linesA.find(l => hubLines.includes(l));
+        const l2 = linesB.find(l => hubLines.includes(l));
+        if (l1 && l2) {
+          const detour = haversineKm(stationA.lat, stationA.lng, hub.lat, hub.lng) + haversineKm(hub.lat, hub.lng, stationB.lat, stationB.lng);
+          if (detour < bestScore) {
+            bestScore = detour;
+            bestHub = hub;
+            bestLine1 = l1;
+            bestLine2 = l2;
+          }
+        }
+      });
+
+      if (bestHub) {
+        return {
+          isDirect: false,
+          summary: `${bestLine1} → ${bestHub.name}駅乗換 → ${bestLine2}（${trainType}）`,
+          shortLine: `${bestLine1}・${bestLine2}`
+        };
+      }
+
+      const fallbackA = linesA[0] || '在来線';
+      const fallbackB = linesB[0] || '在来線';
+      return {
+        isDirect: false,
+        summary: `${fallbackA} 等 → 乗換 → ${fallbackB}（${trainType}）`,
+        shortLine: `${fallbackA}〜${fallbackB}`
+      };
+    }
+
+    function estimateTravel(stationA, stationB, profile) {
+      if (!stationA || !stationB || stationA.id === stationB.id) {
+        return { minutes: 0, distanceKm: 0, routeInfo: null };
+      }
+      const straightKm = haversineKm(stationA.lat, stationA.lng, stationB.lat, stationB.lng);
+      const railKm = straightKm * 1.25;
+      const routeInfo = inferRailRoute(stationA, stationB, profile, straightKm);
+
+      let speedKmh = 34;
+      let overheadMin = routeInfo.isDirect ? 4 : 9;
+      if (profile === 'rapid') {
+        speedKmh = railKm > 35 ? 72 : railKm > 15 ? 48 : 36;
+        overheadMin = routeInfo.isDirect ? 5 : 10;
+      } else {
+        speedKmh = railKm > 40 ? 52 : railKm > 15 ? 40 : 31;
+      }
+      const minutes = Math.max(3, Math.round((railKm / speedKmh) * 60 + overheadMin));
+      const icFareYen = estimateIcFare(railKm, routeInfo, profile);
+      return {
+        minutes,
+        distanceKm: Math.round(railKm * 10) / 10,
+        icFareYen,
+        routeInfo
+      };
+    }
+
+    // 電子マネー（Suica/PASMO等 ICカード）運賃推計（2026年3月改定後のJR東日本幹線・東京メトロ基準）
+    function estimateIcFare(railKm, routeInfo, profile) {
+      const lineStr = routeInfo ? routeInfo.summary : '';
+      const isMetroOnly = routeInfo && routeInfo.isDirect && (lineStr.includes('メトロ') || lineStr.includes('都営'));
+
+      let baseFare = 155;
+      if (isMetroOnly) {
+        if (railKm <= 6) baseFare = 178;
+        else if (railKm <= 11) baseFare = 209;
+        else if (railKm <= 19) baseFare = 252;
+        else if (railKm <= 27) baseFare = 293;
+        else baseFare = 324;
+      } else {
+        // JR東日本（2026年3月改定・幹線統合基準）および関東私鉄目安
+        if (railKm <= 3) baseFare = 155;
+        else if (railKm <= 6) baseFare = 178;
+        else if (railKm <= 10) baseFare = 209;
+        else if (railKm <= 15) baseFare = 253;
+        else if (railKm <= 20) baseFare = 319;
+        else if (railKm <= 25) baseFare = 418;
+        else if (railKm <= 30) baseFare = 528;
+        else if (railKm <= 35) baseFare = 616;
+        else if (railKm <= 45) baseFare = 715;
+        else if (railKm <= 50) baseFare = 858;
+        else if (railKm <= 60) baseFare = 990;
+        else if (railKm <= 70) baseFare = 1166;
+        else if (railKm <= 80) baseFare = 1342;
+        else if (railKm <= 90) baseFare = 1518;
+        else if (railKm <= 100) baseFare = 1694;
+        else baseFare = Math.round((1694 + (railKm - 100) * 16.5) / 10) * 10;
+
+        // 社線またぎ乗換（別会社改札通過）の初乗り加算目安
+        if (routeInfo && !routeInfo.isDirect && (lineStr.includes('メトロ') || lineStr.includes('東急') || lineStr.includes('小田急') || lineStr.includes('京王') || lineStr.includes('東武') || lineStr.includes('西武') || lineStr.includes('京急') || lineStr.includes('京成'))) {
+          baseFare += 130;
+        }
+      }
+
+      // 特急・新幹線優先かつ長距離の場合は特急料金目安を加算
+      if (profile === 'rapid' && railKm > 35) {
+        baseFare += railKm > 70 ? 1870 : 1020;
+      }
+      return baseFare;
+    }
+
+    function formatMinutesDuration(totalMin) {
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      if (h === 0) return `${m}分`;
+      if (m === 0) return `${h}時間`;
+      return `${h}時間${m}分`;
+    }
+
+    function parseTimeToMin(timeStr) {
+      const [hh, mm] = (timeStr || '09:00').split(':').map(Number);
+      return (hh || 0) * 60 + (mm || 0);
+    }
+
+    function formatDateWithOffset(baseDateStr, dayIndex) {
+      const parts = (baseDateStr || '2026-12-01').split('-').map(Number);
+      const d = new Date(parts[0], (parts[1] || 1) - 1, (parts[2] || 1) + dayIndex);
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+      return `${m}/${day}(${weekdays[d.getDay()]})`;
+    }
+
+    function formatMinToHHMM(minOfDay) {
+      const norm = ((minOfDay % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(norm / 60)).padStart(2, '0');
+      const mm = String(norm % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-msg');
+      toastMsg.textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 4. 最適ルート探索 & マルチデイ・タイムライン計算
+    // =========================================================================
+    function solveOptimalRoute(startStation, stopItems, roundTrip, profile) {
+      const n = stopItems.length;
+      if (!startStation || n === 0) {
+        return { orderedStops: [], legs: [], scheduleEvents: [], totalTravelMin: 0, totalDistanceKm: 0, totalStayMin: 0, totalDays: 1, algoName: '待機中', savedMin: 0 };
+      }
+
+      const nodes = [startStation, ...stopItems.map(item => getStationById(item.stationId))];
+      const totalNodes = nodes.length;
+
+      const timeMat = Array.from({ length: totalNodes }, () => Array(totalNodes).fill(0));
+      const distMat = Array.from({ length: totalNodes }, () => Array(totalNodes).fill(0));
+      const fareMat = Array.from({ length: totalNodes }, () => Array(totalNodes).fill(0));
+      const routeMat = Array.from({ length: totalNodes }, () => Array(totalNodes).fill(null));
+
+      for (let i = 0; i < totalNodes; i++) {
+        for (let j = 0; j < totalNodes; j++) {
+          if (i !== j) {
+            const est = estimateTravel(nodes[i], nodes[j], profile);
+            timeMat[i][j] = est.minutes;
+            distMat[i][j] = est.distanceKm;
+            fareMat[i][j] = est.icFareYen;
+            routeMat[i][j] = est.routeInfo;
+          }
+        }
+      }
+
+      let inputOrderTime = timeMat[0][1];
+      for (let i = 1; i < n; i++) inputOrderTime += timeMat[i][i + 1];
+      if (roundTrip) inputOrderTime += timeMat[n][0];
+
+      let bestOrderIndices = [];
+      let algoName = '';
+
+      if (n <= 11) {
+        algoName = '厳密最適解 (動的計画法)';
+        const fullMask = (1 << n) - 1;
+        const INF = 1e9;
+        const dp = new Float64Array((1 << n) * n).fill(INF);
+        const parent = new Int32Array((1 << n) * n).fill(-1);
+
+        for (let i = 0; i < n; i++) dp[(1 << i) * n + i] = timeMat[0][i + 1];
+
+        for (let mask = 1; mask <= fullMask; mask++) {
+          for (let last = 0; last < n; last++) {
+            if (!(mask & (1 << last))) continue;
+            const currCost = dp[mask * n + last];
+            if (currCost >= INF) continue;
+            for (let next = 0; next < n; next++) {
+              if (mask & (1 << next)) continue;
+              const nextMask = mask | (1 << next);
+              const nextCost = currCost + timeMat[last + 1][next + 1];
+              const idx = nextMask * n + next;
+              if (nextCost < dp[idx]) {
+                dp[idx] = nextCost;
+                parent[idx] = last;
+              }
+            }
+          }
+        }
+
+        let minCost = INF;
+        let lastBest = 0;
+        for (let i = 0; i < n; i++) {
+          let cost = dp[fullMask * n + i];
+          if (roundTrip) cost += timeMat[i + 1][0];
+          if (cost < minCost) {
+            minCost = cost;
+            lastBest = i;
+          }
+        }
+
+        const revPath = [];
+        let currMask = fullMask;
+        let curr = lastBest;
+        while (curr !== -1) {
+          revPath.push(curr + 1);
+          const p = parent[currMask * n + curr];
+          currMask ^= (1 << curr);
+          curr = p;
+        }
+        bestOrderIndices = revPath.reverse();
+      } else {
+        algoName = '近傍探索 + 2-opt';
+        const visited = new Array(n + 1).fill(false);
+        let current = 0;
+        for (let step = 0; step < n; step++) {
+          let bestNext = -1;
+          let bestT = Infinity;
+          for (let cand = 1; cand <= n; cand++) {
+            if (!visited[cand] && timeMat[current][cand] < bestT) {
+              bestT = timeMat[current][cand];
+              bestNext = cand;
+            }
+          }
+          visited[bestNext] = true;
+          bestOrderIndices.push(bestNext);
+          current = bestNext;
+        }
+
+        const routeCost = (seq) => {
+          let c = timeMat[0][seq[0]];
+          for (let i = 0; i < seq.length - 1; i++) c += timeMat[seq[i]][seq[i + 1]];
+          if (roundTrip) c += timeMat[seq[seq.length - 1]][0];
+          return c;
+        };
+
+        let improved = true;
+        let bestC = routeCost(bestOrderIndices);
+        while (improved) {
+          improved = false;
+          for (let i = 0; i < n - 1; i++) {
+            for (let j = i + 1; j < n; j++) {
+              const cand = [
+                ...bestOrderIndices.slice(0, i),
+                ...bestOrderIndices.slice(i, j + 1).reverse(),
+                ...bestOrderIndices.slice(j + 1)
+              ];
+              const c = routeCost(cand);
+              if (c < bestC) {
+                bestOrderIndices = cand;
+                bestC = c;
+                improved = true;
+              }
+            }
+          }
+        }
+      }
+
+      const orderedStops = bestOrderIndices.map(idx => ({
+        ...stopItems[idx - 1],
+        station: nodes[idx]
+      }));
+
+      const legs = [];
+      let totalTravelMin = 0;
+      let totalDistanceKm = 0;
+      let totalStayMin = 0;
+
+      let prevIdx = 0;
+      orderedStops.forEach((stop, orderIdx) => {
+        const currIdx = bestOrderIndices[orderIdx];
+        const legTime = timeMat[prevIdx][currIdx];
+        const legDist = distMat[prevIdx][currIdx];
+        totalTravelMin += legTime;
+        totalDistanceKm += legDist;
+        totalStayMin += Number(stop.stayMin) || 0;
+        legs.push({
+          from: nodes[prevIdx],
+          to: nodes[currIdx],
+          minutes: legTime,
+          distanceKm: legDist,
+          icFareYen: fareMat[prevIdx][currIdx],
+          routeInfo: routeMat[prevIdx][currIdx]
+        });
+        prevIdx = currIdx;
+      });
+
+      if (roundTrip) {
+        const backTime = timeMat[prevIdx][0];
+        const backDist = distMat[prevIdx][0];
+        totalTravelMin += backTime;
+        totalDistanceKm += backDist;
+        legs.push({
+          from: nodes[prevIdx],
+          to: startStation,
+          minutes: backTime,
+          distanceKm: backDist,
+          icFareYen: fareMat[prevIdx][0],
+          routeInfo: routeMat[prevIdx][0],
+          isReturn: true
+        });
+      }
+
+      // タイムライン（複数日対応含む）スケジュール構築
+      let currentDay = 0;
+      let currentMin = parseTimeToMin(state.departureTime);
+      const dayEndLimit = parseTimeToMin(state.dayEndTime);
+      const nextDayStart = parseTimeToMin(state.nextDayStartTime);
+
+      const scheduleEvents = [];
+      const addTime = (mins) => {
+        currentMin += mins;
+        while (currentMin >= 1440) {
+          currentMin -= 1440;
+          currentDay += 1;
+        }
+      };
+
+      // スタート出発イベント
+      scheduleEvents.push({
+        type: 'start',
+        dayIndex: currentDay,
+        dateLabel: formatDateWithOffset(state.startDate, currentDay),
+        depTime: formatMinToHHMM(currentMin),
+        station: startStation
+      });
+
+      orderedStops.forEach((item, idx) => {
+        const leg = legs[idx];
+        // 複数日分割モードで、移動前に1日の終了目安を超えていたら翌日へ繰り越し
+        if (state.multiDayMode && idx > 0 && currentMin + leg.minutes > dayEndLimit) {
+          currentDay += 1;
+          currentMin = nextDayStart;
+          scheduleEvents.push({
+            type: 'day_break',
+            dayIndex: currentDay,
+            dateLabel: formatDateWithOffset(state.startDate, currentDay),
+            resumeTime: formatMinToHHMM(currentMin)
+          });
+        }
+
+        const legDepDay = currentDay;
+        const legDepTime = formatMinToHHMM(currentMin);
+        addTime(leg.minutes);
+        const arrDay = currentDay;
+        const arrTime = formatMinToHHMM(currentMin);
+
+        const stayMin = Number(item.stayMin) || 0;
+        const stayStartDay = currentDay;
+        addTime(stayMin);
+        const depDay = currentDay;
+        const depTime = formatMinToHHMM(currentMin);
+
+        scheduleEvents.push({
+          type: 'leg',
+          legIndex: idx,
+          leg,
+          depDayIndex: legDepDay,
+          depDateLabel: formatDateWithOffset(state.startDate, legDepDay),
+          depTime: legDepTime,
+          arrDayIndex: arrDay,
+          arrDateLabel: formatDateWithOffset(state.startDate, arrDay),
+          arrTime: arrTime
+        });
+
+        scheduleEvents.push({
+          type: 'stop',
+          orderIndex: idx,
+          station: item.station,
+          stayMin,
+          arrDayIndex: arrDay,
+          arrDateLabel: formatDateWithOffset(state.startDate, arrDay),
+          arrTime,
+          depDayIndex: depDay,
+          depDateLabel: formatDateWithOffset(state.startDate, depDay),
+          depTime,
+          isLast: idx === orderedStops.length - 1 && !roundTrip
+        });
+      });
+
+      if (roundTrip) {
+        const retLeg = legs[legs.length - 1];
+        if (state.multiDayMode && currentMin + retLeg.minutes > dayEndLimit) {
+          currentDay += 1;
+          currentMin = nextDayStart;
+          scheduleEvents.push({
+            type: 'day_break',
+            dayIndex: currentDay,
+            dateLabel: formatDateWithOffset(state.startDate, currentDay),
+            resumeTime: formatMinToHHMM(currentMin)
+          });
+        }
+        const legDepDay = currentDay;
+        const legDepTime = formatMinToHHMM(currentMin);
+        addTime(retLeg.minutes);
+        const arrDay = currentDay;
+        const arrTime = formatMinToHHMM(currentMin);
+
+        scheduleEvents.push({
+          type: 'leg',
+          legIndex: legs.length - 1,
+          leg: retLeg,
+          depDayIndex: legDepDay,
+          depDateLabel: formatDateWithOffset(state.startDate, legDepDay),
+          depTime: legDepTime,
+          arrDayIndex: arrDay,
+          arrDateLabel: formatDateWithOffset(state.startDate, arrDay),
+          arrTime: arrTime
+        });
+
+        scheduleEvents.push({
+          type: 'return',
+          station: startStation,
+          arrDayIndex: arrDay,
+          arrDateLabel: formatDateWithOffset(state.startDate, arrDay),
+          arrTime
+        });
+      }
+
+      return {
+        orderedStops,
+        legs,
+        scheduleEvents,
+        totalTravelMin,
+        totalDistanceKm: Math.round(totalDistanceKm * 10) / 10,
+        totalStayMin,
+        totalDays: currentDay + 1,
+        endDateLabel: formatDateWithOffset(state.startDate, currentDay),
+        endTimeLabel: formatMinToHHMM(currentMin),
+        algoName,
+        savedMin: Math.max(0, inputOrderTime - totalTravelMin)
+      };
+    }
+
+    // =========================================================================
+    // 5. 外部駅検索API (HeartRails Express JSONP)
+    // =========================================================================
+    function searchKantoStationsAPI(keyword) {
+      return new Promise((resolve, reject) => {
+        const cbName = 'hre_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        const script = document.createElement('script');
+        let settled = false;
+
+        const cleanup = () => {
+          delete window[cbName];
+          if (script.parentNode) script.parentNode.removeChild(script);
+        };
+
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error('timeout'));
+        }, 4500);
+
+        window[cbName] = (data) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          try {
+            const list = (data && data.response && data.response.station) || [];
+            const kantoList = list.filter(st => KANTO_PREFS.includes(st.prefecture));
+            const grouped = new Map();
+            kantoList.forEach(st => {
+              const key = `${st.name}_${st.prefecture}`;
+              if (!grouped.has(key)) {
+                grouped.set(key, {
+                  id: `api_${st.name}_${st.prefecture}`,
+                  name: st.name,
+                  yomi: st.name,
+                  pref: st.prefecture,
+                  lines: [st.line],
+                  line: st.line,
+                  lat: Number(st.y),
+                  lng: Number(st.x)
+                });
+              } else {
+                const existing = grouped.get(key);
+                if (!existing.lines.includes(st.line)) {
+                  existing.lines.push(st.line);
+                  existing.line = existing.lines.join('・');
+                }
+              }
+            });
+            resolve(Array.from(grouped.values()));
+          } catch (err) {
+            reject(err);
+          }
+        };
+
+        script.onerror = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          reject(new Error('network_error'));
+        };
+
+        script.src = `https://express.heartrails.com/api/json?method=getStations&name=${encodeURIComponent(keyword)}&jsonp=${cbName}`;
+        document.body.appendChild(script);
+      });
+    }
+
+    function filterLocalStations(query) {
+      const q = query.trim().toLowerCase().replace(/駅$/, '');
+      if (!q) return state.stationCatalog.slice(0, 12);
+      return state.stationCatalog.filter(s =>
+        s.name.toLowerCase().includes(q) ||
+        (s.yomi && s.yomi.toLowerCase().includes(q)) ||
+        (s.pref && s.pref.toLowerCase().includes(q))
+      ).slice(0, 12);
+    }
+
+    function ensureStationInCatalog(station) {
+      const existing = state.stationCatalog.find(s => s.name === station.name && s.pref === station.pref);
+      if (existing) return existing;
+      state.stationCatalog.push(station);
+      return station;
+    }
+
+    // =========================================================================
+    // 6. Leaflet 地図初期化 & 描画
+    // =========================================================================
+    function initMap() {
+      map = L.map('map', { zoomControl: true }).setView([35.681382, 139.766084], 10);
+      setMapTile('topo');
+      routeLayerGroup = L.layerGroup().addTo(map);
+    }
+
+    function setMapTile(type) {
+      state.tileType = type;
+      if (tileLayer) map.removeLayer(tileLayer);
+      const url = type === 'street'
+        ? 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
+        : 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+
+      tileLayer = L.tileLayer(url, {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 18
+      }).addTo(map);
+
+      const btnTopo = document.getElementById('btn-tile-topo');
+      const btnStreet = document.getElementById('btn-tile-street');
+      if (type === 'topo') {
+        btnTopo.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200';
+        btnStreet.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200';
+      } else {
+        btnStreet.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200';
+        btnTopo.className = 'text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200';
+      }
+    }
+
+    function renderMap(startStation, result) {
+      if (!map || !routeLayerGroup) return;
+      routeLayerGroup.clearLayers();
+      if (!startStation) {
+        map.setView([35.681382, 139.766084], 10);
+        return;
+      }
+
+      const latLngs = [[startStation.lat, startStation.lng]];
+
+      if (result.orderedStops.length > 0) {
+        result.orderedStops.forEach(s => latLngs.push([s.station.lat, s.station.lng]));
+        if (state.roundTrip) latLngs.push([startStation.lat, startStation.lng]);
+
+        L.polyline(latLngs, { color: '#ffffff', weight: 6, opacity: 0.9 }).addTo(routeLayerGroup);
+        L.polyline(latLngs, { color: '#2563eb', weight: 3.5, opacity: 0.85, dashArray: state.roundTrip ? null : '8 6' }).addTo(routeLayerGroup);
+      }
+
+      const startIcon = L.divIcon({
+        className: 'custom-pin',
+        html: `<div class="pin-badge pin-start">S</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+      L.marker([startStation.lat, startStation.lng], { icon: startIcon, zIndexOffset: 500 })
+        .bindTooltip(`スタート: ${startStation.name}駅`, { permanent: true, direction: 'top', offset: [0, -16], className: 'station-label-tooltip' })
+        .bindPopup(`<div class="text-xs"><strong>${startStation.name}駅（スタート）</strong><br>${startStation.pref} / ${startStation.line}<br>出発: ${formatDateWithOffset(state.startDate, 0)} ${state.departureTime}</div>`)
+        .addTo(routeLayerGroup);
+
+      const stopEvents = result.scheduleEvents.filter(e => e.type === 'stop');
+      stopEvents.forEach((ev) => {
+        const pinClass = ev.isLast ? 'pin-end' : 'pin-stop';
+        const icon = L.divIcon({
+          className: 'custom-pin',
+          html: `<div class="pin-badge ${pinClass}">${ev.orderIndex + 1}</div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15]
+        });
+
+        L.marker([ev.station.lat, ev.station.lng], { icon, zIndexOffset: 300 + ev.orderIndex })
+          .bindTooltip(`${ev.orderIndex + 1}. ${ev.station.name}`, { permanent: true, direction: 'top', offset: [0, -16], className: 'station-label-tooltip' })
+          .bindPopup(
+            `<div class="text-xs space-y-0.5">
+              <strong>${ev.orderIndex + 1}. ${ev.station.name}駅</strong><br>
+              <span class="text-slate-500">${ev.station.line}</span><br>
+              到着: <b>${ev.arrDateLabel} ${ev.arrTime}</b><br>
+              滞在: <b>${formatMinutesDuration(ev.stayMin)}</b>${ev.isLast ? '' : `<br>出発: <b>${ev.depDateLabel} ${ev.depTime}</b>`}
+            </div>`
+          )
+          .addTo(routeLayerGroup);
+      });
+
+      fitMapBounds(latLngs);
+    }
+
+    function fitMapBounds(latLngs) {
+      if (!map || !latLngs || latLngs.length === 0) return;
+      if (latLngs.length === 1) {
+        map.setView(latLngs[0], 13);
+      } else {
+        map.fitBounds(L.latLngBounds(latLngs), { padding: [42, 42], maxZoom: 14 });
+      }
+    }
+
+    // =========================================================================
+    // 7. UI レンダリング
+    // =========================================================================
+    function renderStopsList() {
+      const list = document.getElementById('stops-list');
+      const badge = document.getElementById('stop-count-badge');
+      badge.textContent = `${state.stops.length}駅`;
+
+      if (state.stops.length === 0) {
+        list.innerHTML = `
+          <div class="text-center py-8 px-4 rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs leading-relaxed">
+            訪問したい駅名を入力して追加してください。<br>
+            各駅の滞在時間（分）も個別に設定できます。
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = '';
+      state.stops.forEach((item, index) => {
+        const st = getStationById(item.stationId);
+        if (!st) return;
+
+        const card = document.createElement('div');
+        card.className = 'p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-blue-200 transition space-y-2';
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-slate-400">#${index + 1}</span>
+                <span class="text-sm font-bold text-slate-900 truncate">${st.name}駅</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 shrink-0">${st.pref}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 truncate mt-0.5">${st.line}</p>
+            </div>
+            <button type="button" data-remove-uid="${item.uid}" title="削除" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50 transition shrink-0">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <label class="text-[11px] font-medium text-slate-600">滞在:</label>
+              <input
+                type="number"
+                min="0"
+                max="2880"
+                step="5"
+                value="${item.stayMin}"
+                data-stay-uid="${item.uid}"
+                class="w-16 px-2 py-1 text-xs font-semibold text-center border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <span class="text-xs text-slate-500">分（${formatMinutesDuration(Number(item.stayMin) || 0)}）</span>
+            </div>
+            <div class="flex items-center gap-1">
+              ${[30, 60, 120, 180].map(m => `
+                <button type="button" data-quick-stay="${m}" data-uid="${item.uid}" class="text-[10px] px-1.5 py-0.5 rounded ${Number(item.stayMin) === m ? 'bg-blue-600 text-white font-semibold' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${m >= 60 ? (m / 60) + 'h' : m + 'm'}</button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+
+      list.querySelectorAll('[data-remove-uid]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const uid = btn.getAttribute('data-remove-uid');
+          state.stops = state.stops.filter(s => s.uid !== uid);
+          recalculateAndRender();
+        });
+      });
+
+      list.querySelectorAll('[data-stay-uid]').forEach(input => {
+        input.addEventListener('input', () => {
+          const uid = input.getAttribute('data-stay-uid');
+          const val = Math.max(0, Math.min(2880, parseInt(input.value, 10) || 0));
+          const target = state.stops.find(s => s.uid === uid);
+          if (target) {
+            target.stayMin = val;
+            recalculateAndRender({ skipStopsListRerender: true });
+          }
+        });
+      });
+
+      list.querySelectorAll('[data-quick-stay]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const uid = btn.getAttribute('data-uid');
+          const val = parseInt(btn.getAttribute('data-quick-stay'), 10);
+          const target = state.stops.find(s => s.uid === uid);
+          if (target) {
+            target.stayMin = val;
+            recalculateAndRender();
+          }
+        });
+      });
+
+      lucide.createIcons();
+    }
+
+    function renderKpisAndTimeline(startStation, result) {
+      const statusBadge = document.getElementById('start-status-badge');
+      if (startStation) {
+        statusBadge.textContent = `${startStation.name}駅`;
+        statusBadge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700';
+      } else {
+        statusBadge.textContent = '未設定';
+        statusBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      }
+
+      const hasRoute = startStation && result.orderedStops.length > 0;
+      const totalMin = result.totalTravelMin + result.totalStayMin;
+      document.getElementById('kpi-total-time').textContent = hasRoute
+        ? (result.totalDays > 1 ? `${result.totalDays}日間 (${formatMinutesDuration(totalMin)})` : formatMinutesDuration(totalMin))
+        : '--';
+      document.getElementById('kpi-end-time').textContent = hasRoute
+        ? `終了予定 ${result.endDateLabel} ${result.endTimeLabel}`
+        : '終了予定 --:--';
+      document.getElementById('kpi-travel-time').textContent = hasRoute ? formatMinutesDuration(result.totalTravelMin) : '--';
+      document.getElementById('kpi-distance').textContent = hasRoute ? `総距離約 ${result.totalDistanceKm} km` : '総距離 -- km';
+      document.getElementById('kpi-stay-time').textContent = hasRoute ? formatMinutesDuration(result.totalStayMin) : '--';
+      document.getElementById('kpi-stop-count').textContent = `訪問 ${result.orderedStops.length}駅`;
+      const computeTotalIcFare = () => {
+        if (!hasRoute) return 0;
+        return result.legs.reduce((sum, leg) => {
+          const key = `${leg.from.id}_${leg.to.id}`;
+          const val = state.customFares[key] !== undefined ? Number(state.customFares[key]) : leg.icFareYen;
+          return sum + (isNaN(val) ? 0 : val);
+        }, 0);
+      };
+      const totalIcFare = computeTotalIcFare();
+      document.getElementById('kpi-total-fare').textContent = hasRoute ? `${totalIcFare.toLocaleString()}円` : '--';
+      document.getElementById('kpi-fare-note').textContent = hasRoute
+        ? (state.speedProfile === 'rapid' ? 'IC運賃＋特急目安込' : 'Suica / PASMO目安')
+        : 'Suica / PASMO目安';
+
+      document.getElementById('algo-badge').textContent = hasRoute ? result.algoName : '待機中';
+      const savingsBadge = document.getElementById('savings-badge');
+      if (hasRoute && result.savedMin > 0) {
+        savingsBadge.textContent = `入力順より移動 ${result.savedMin}分短縮`;
+        savingsBadge.classList.remove('hidden');
+      } else {
+        savingsBadge.classList.add('hidden');
+      }
+
+      const timeline = document.getElementById('timeline-container');
+      if (!startStation || result.orderedStops.length === 0) {
+        timeline.innerHTML = `
+          <div class="text-center py-10 px-4 rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs leading-relaxed">
+            ${!startStation ? '左上の「スタート駅名」を設定し、' : ''}「訪問したい駅」を1駅以上追加すると、<br>
+            利用予定路線・発着時刻・滞在時間を含む最適行程が表示されます。
+          </div>
+        `;
+        return;
+      }
+
+      let html = '';
+      // Day 1 ヘッダー
+      html += `
+        <div class="mb-3 px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold text-slate-700 flex items-center justify-between">
+          <span>Day 1 — ${formatDateWithOffset(state.startDate, 0)}</span>
+          <span class="text-[11px] font-medium text-slate-500">${state.departureTime} 出発</span>
+        </div>
+      `;
+
+      result.scheduleEvents.forEach((ev) => {
+        if (ev.type === 'start') {
+          html += `
+            <div class="flex gap-3">
+              <div class="flex flex-col items-center">
+                <div class="w-7 h-7 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm">S</div>
+                <div class="w-0.5 flex-1 bg-slate-200 my-1"></div>
+              </div>
+              <div class="pb-3 flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="text-sm font-bold text-slate-900">${ev.station.name}駅</span>
+                    <span class="ml-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">スタート</span>
+                  </div>
+                  <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">${ev.dateLabel} ${ev.depTime} 発</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">${ev.station.pref} / ${ev.station.line}</p>
+              </div>
+            </div>
+          `;
+        } else if (ev.type === 'day_break') {
+          html += `
+            <div class="my-3 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="moon" class="w-3.5 h-3.5 text-indigo-600"></i>
+                Day ${ev.dayIndex + 1} — ${ev.dateLabel}
+              </span>
+              <span class="text-[11px] font-semibold">${ev.resumeTime} 行動再開</span>
+            </div>
+          `;
+        } else if (ev.type === 'leg') {
+          const legKey = `${ev.leg.from.id}_${ev.leg.to.id}`;
+          const defaultTrainText = ev.leg.routeInfo ? ev.leg.routeInfo.summary : '在来線移動';
+          const displayTrainText = state.customTrainNotes[legKey] !== undefined ? state.customTrainNotes[legKey] : defaultTrainText;
+          const displayFare = state.customFares[legKey] !== undefined ? state.customFares[legKey] : ev.leg.icFareYen;
+
+          html += `
+            <div class="flex gap-3">
+              <div class="flex flex-col items-center w-7 shrink-0">
+                <div class="w-0.5 flex-1 bg-blue-200"></div>
+              </div>
+              <div class="pb-3 flex-1">
+                <div class="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span class="font-bold text-blue-900 flex items-center gap-1">
+                      <i data-lucide="train-front" class="w-3.5 h-3.5 text-blue-600"></i>
+                      ${ev.depTime} 発 → ${ev.arrTime} 着（乗車・移動 約${ev.leg.minutes}分 / ${ev.leg.distanceKm}km）
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                      ${ev.leg.isReturn ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">復路</span>' : ''}
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold text-[11px]">
+                        IC
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value="${displayFare}"
+                          data-fare-key="${legKey}"
+                          title="電子マネー（IC）運賃を編集できます"
+                          class="w-14 text-right bg-white border border-indigo-200 rounded px-1 py-0.5 text-[11px] font-bold text-indigo-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                        円
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] font-semibold text-blue-700 shrink-0">利用予定電車:</span>
+                    <input
+                      type="text"
+                      value="${displayTrainText.replace(/"/g, '&quot;')}"
+                      data-train-key="${legKey}"
+                      title="利用路線や便名を自由に編集できます"
+                      class="flex-1 min-w-0 text-[11px] font-medium text-slate-800 bg-white/90 border border-blue-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (ev.type === 'stop') {
+          const badgeColor = ev.isLast ? 'bg-rose-600' : 'bg-blue-600';
+          const multiDaySpan = ev.depDayIndex > ev.arrDayIndex;
+          const timeLabel = ev.isLast
+            ? `${ev.arrDateLabel} ${ev.arrTime} 着`
+            : `${ev.arrTime} 着 → ${multiDaySpan ? ev.depDateLabel + ' ' : ''}${ev.depTime} 発`;
+
+          html += `
+            <div class="flex gap-3">
+              <div class="flex flex-col items-center">
+                <div class="w-7 h-7 rounded-full ${badgeColor} text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm">${ev.orderIndex + 1}</div>
+                ${ev.isLast ? '' : '<div class="w-0.5 flex-1 bg-slate-200 my-1"></div>'}
+              </div>
+              <div class="${ev.isLast ? 'pb-1' : 'pb-3'} flex-1">
+                <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span class="text-sm font-bold text-slate-900">${ev.station.name}駅</span>
+                      <span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">${ev.station.pref}</span>
+                      ${ev.isLast ? '<span class="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">最終目的地</span>' : ''}
+                    </div>
+                    <div class="text-xs font-bold text-slate-800 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                      ${timeLabel}
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 mt-1.5">
+                    <span class="text-[11px] text-slate-500">${ev.station.line}</span>
+                    <span class="text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                      滞在 ${formatMinutesDuration(ev.stayMin)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (ev.type === 'return') {
+          html += `
+            <div class="flex gap-3">
+              <div class="flex flex-col items-center">
+                <div class="w-7 h-7 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm">G</div>
+              </div>
+              <div class="pb-1 flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="text-sm font-bold text-slate-900">${ev.station.name}駅</span>
+                    <span class="ml-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">帰着ゴール</span>
+                  </div>
+                  <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">${ev.arrDateLabel} ${ev.arrTime} 着</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      });
+
+      timeline.innerHTML = html;
+
+      timeline.querySelectorAll('[data-train-key]').forEach(input => {
+        input.addEventListener('input', () => {
+          const key = input.getAttribute('data-train-key');
+          state.customTrainNotes[key] = input.value;
+        });
+      });
+
+      timeline.querySelectorAll('[data-fare-key]').forEach(input => {
+        input.addEventListener('input', () => {
+          const key = input.getAttribute('data-fare-key');
+          const val = Math.max(0, parseInt(input.value, 10) || 0);
+          state.customFares[key] = val;
+          const total = result.legs.reduce((sum, leg) => {
+            const k = `${leg.from.id}_${leg.to.id}`;
+            const f = state.customFares[k] !== undefined ? Number(state.customFares[k]) : leg.icFareYen;
+            return sum + (isNaN(f) ? 0 : f);
+          }, 0);
+          document.getElementById('kpi-total-fare').textContent = `${total.toLocaleString()}円`;
+        });
+      });
+
+      lucide.createIcons();
+    }
+
+    function recalculateAndRender(options = {}) {
+      const startStation = getStationById(state.startStationId);
+      const result = solveOptimalRoute(startStation, state.stops, state.roundTrip, state.speedProfile);
+      state.lastResult = result;
+
+      if (!options.skipStopsListRerender) {
+        renderStopsList();
+      }
+      renderKpisAndTimeline(startStation, result);
+      renderMap(startStation, result);
+    }
+
+    // =========================================================================
+    // 8. 駅検索オートコンプリート & 操作ハンドラ
+    // =========================================================================
+    function addStopStation(station, stayMin = 60) {
+      const st = ensureStationInCatalog(station);
+      if (st.id === state.startStationId) {
+        showToast(`${st.name}駅はスタート駅に設定されています`);
+        return;
+      }
+      if (state.stops.some(s => s.stationId === st.id)) {
+        showToast(`${st.name}駅はすでにリストに追加されています`);
+        return;
+      }
+      uidCounter += 1;
+      state.stops.push({ uid: 's' + uidCounter, stationId: st.id, stayMin });
+      document.getElementById('add-station-input').value = '';
+      document.getElementById('add-suggestions').classList.add('hidden');
+      recalculateAndRender();
+      showToast(`${st.name}駅を追加しました`);
+    }
+
+    function setupAutocomplete(inputId, dropdownId, onSelect) {
+      const input = document.getElementById(inputId);
+      const dropdown = document.getElementById(dropdownId);
+
+      const renderDropdown = (matches, apiState = null) => {
+        dropdown.innerHTML = '';
+        if (matches.length === 0 && !apiState && !input.value.trim()) {
+          dropdown.classList.add('hidden');
+          return;
+        }
+        matches.forEach(st => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left px-3 py-2 hover:bg-emerald-50 flex items-center justify-between gap-2 border-b border-slate-100 last:border-b-0';
+          btn.innerHTML = `
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-slate-900">${st.name}駅 <span class="font-normal text-slate-400">(${st.pref})</span></div>
+              <div class="text-[10px] text-slate-500 truncate">${st.line}</div>
+            </div>
+            <span class="text-[10px] font-semibold text-emerald-700 shrink-0">選択</span>
+          `;
+          btn.addEventListener('click', () => {
+            onSelect(st);
+            dropdown.classList.add('hidden');
+          });
+          dropdown.appendChild(btn);
+        });
+
+        const q = input.value.trim().replace(/駅$/, '');
+        if (q.length >= 1) {
+          const apiBtn = document.createElement('button');
+          apiBtn.type = 'button';
+          apiBtn.className = 'w-full text-left px-3 py-2 bg-slate-50 hover:bg-blue-50 text-xs font-semibold text-blue-700 flex items-center gap-1.5';
+          apiBtn.innerHTML = apiState === 'loading'
+            ? `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> 「${q}」を関東全駅から検索中...`
+            : `<i data-lucide="globe" class="w-3.5 h-3.5"></i> 「${q}」を関東7都県の全駅からオンライン検索`;
+
+          if (apiState !== 'loading') {
+            apiBtn.addEventListener('click', async () => {
+              renderDropdown(matches, 'loading');
+              try {
+                const remote = await searchKantoStationsAPI(q);
+                if (remote.length === 0) {
+                  showToast(`関東圏で「${q}」に一致する駅が見つかりませんでした`);
+                  renderDropdown(matches);
+                } else {
+                  const merged = [...matches];
+                  remote.forEach(r => {
+                    if (!merged.some(m => m.name === r.name && m.pref === r.pref)) merged.push(r);
+                  });
+                  renderDropdown(merged);
+                }
+              } catch (e) {
+                showToast('オンライン駅検索に接続できませんでした。候補リストから選択してください');
+                renderDropdown(matches);
+              }
+            });
+          }
+          dropdown.appendChild(apiBtn);
+        }
+
+        dropdown.classList.remove('hidden');
+        lucide.createIcons();
+      };
+
+      input.addEventListener('focus', () => {
+        if (input.value.trim()) {
+          renderDropdown(filterLocalStations(input.value));
+        }
+      });
+
+      input.addEventListener('input', () => {
+        renderDropdown(filterLocalStations(input.value));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+          dropdown.classList.add('hidden');
+        }
+      });
+    }
+
+    function copyRouteText() {
+      const startStation = getStationById(state.startStationId);
+      const result = state.lastResult;
+      if (!startStation || !result || result.orderedStops.length === 0) {
+        showToast('コピーする行程がありません');
+        return;
+      }
+
+      const totalFare = result.legs.reduce((sum, leg) => {
+        const k = `${leg.from.id}_${leg.to.id}`;
+        const f = state.customFares[k] !== undefined ? Number(state.customFares[k]) : leg.icFareYen;
+        return sum + (isNaN(f) ? 0 : f);
+      }, 0);
+
+      const lines = [
+        `【関東駅巡り最適ルート】`,
+        `出発: ${startStation.name}駅 (${formatDateWithOffset(state.startDate, 0)} ${state.departureTime}発)`,
+        `総所要時間: ${result.totalDays > 1 ? result.totalDays + '日間 / ' : ''}${formatMinutesDuration(result.totalTravelMin + result.totalStayMin)}（移動 ${formatMinutesDuration(result.totalTravelMin)} / 滞在 ${formatMinutesDuration(result.totalStayMin)} / 約${result.totalDistanceKm}km）`,
+        `合計IC運賃（電子マネー）: 約${totalFare.toLocaleString()}円`,
+        ``
+      ];
+
+      result.scheduleEvents.forEach((ev) => {
+        if (ev.type === 'day_break') {
+          lines.push(`--- Day ${ev.dayIndex + 1} (${ev.dateLabel}) ${ev.resumeTime} 再開 ---`);
+        } else if (ev.type === 'leg') {
+          const legKey = `${ev.leg.from.id}_${ev.leg.to.id}`;
+          const train = state.customTrainNotes[legKey] !== undefined
+            ? state.customTrainNotes[legKey]
+            : (ev.leg.routeInfo ? ev.leg.routeInfo.summary : '在来線');
+          const fare = state.customFares[legKey] !== undefined ? state.customFares[legKey] : ev.leg.icFareYen;
+          lines.push(`  ↓ [${ev.depTime}発 → ${ev.arrTime}着 / 約${ev.leg.minutes}分 / IC ${fare}円] ${train}`);
+        } else if (ev.type === 'stop') {
+          lines.push(`${ev.orderIndex + 1}. ${ev.station.name}駅 [${ev.arrDateLabel} ${ev.arrTime}着 / 滞在${formatMinutesDuration(ev.stayMin)}${ev.isLast ? '' : ` / ${ev.depTime}発`}]`);
+        } else if (ev.type === 'return') {
+          lines.push(`G. ${ev.station.name}駅 [${ev.arrDateLabel} ${ev.arrTime}帰着]`);
+        }
+      });
+
+      const text = lines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('ルート行程表をクリップボードにコピーしました'))
+          .catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('ルート行程表をクリップボードにコピーしました');
+      } catch (e) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // =========================================================================
+    // 9. 初期化 & イベントバインド
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initMap();
+
+      const startInput = document.getElementById('start-station-input');
+
+      setupAutocomplete('start-station-input', 'start-suggestions', (st) => {
+        const catalogSt = ensureStationInCatalog(st);
+        state.startStationId = catalogSt.id;
+        startInput.value = `${catalogSt.name}駅`;
+        state.stops = state.stops.filter(s => s.stationId !== catalogSt.id);
+        recalculateAndRender();
+        showToast(`スタート駅を「${catalogSt.name}駅」に設定しました`);
+      });
+
+      setupAutocomplete('add-station-input', 'add-suggestions', (st) => {
+        addStopStation(st, 60);
+      });
+
+      document.getElementById('btn-search-start-api').addEventListener('click', () => {
+        startInput.focus();
+      });
+
+      document.getElementById('btn-add-station').addEventListener('click', async () => {
+        const input = document.getElementById('add-station-input');
+        const q = input.value.trim().replace(/駅$/, '');
+        if (!q) {
+          showToast('追加する駅名を入力してください');
+          return;
+        }
+        const local = filterLocalStations(q);
+        const exact = local.find(s => s.name === q) || local[0];
+        if (exact) {
+          addStopStation(exact, 60);
+          return;
+        }
+        try {
+          const remote = await searchKantoStationsAPI(q);
+          if (remote.length > 0) {
+            addStopStation(remote[0], 60);
+          } else {
+            showToast(`関東圏で「${q}駅」が見つかりませんでした`);
+          }
+        } catch (e) {
+          showToast('駅が見つかりませんでした。候補リストから選択してください');
+        }
+      });
+
+      document.getElementById('add-station-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          document.getElementById('btn-add-station').click();
+        }
+      });
+
+      document.getElementById('start-date').addEventListener('change', (e) => {
+        state.startDate = e.target.value || '2026-12-01';
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      document.getElementById('departure-time').addEventListener('change', (e) => {
+        state.departureTime = e.target.value || '09:00';
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      // 複数日トグル
+      const btnSingle = document.getElementById('schedule-single');
+      const btnMultiday = document.getElementById('schedule-multiday');
+      const multiOptions = document.getElementById('multiday-options');
+      const updateScheduleModeButtons = () => {
+        if (!state.multiDayMode) {
+          btnSingle.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-md transition bg-white text-indigo-700 shadow-sm';
+          btnMultiday.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-md transition text-slate-600 hover:text-slate-900';
+          multiOptions.classList.add('hidden');
+        } else {
+          btnMultiday.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-md transition bg-white text-indigo-700 shadow-sm';
+          btnSingle.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-md transition text-slate-600 hover:text-slate-900';
+          multiOptions.classList.remove('hidden');
+        }
+      };
+
+      btnSingle.addEventListener('click', () => {
+        state.multiDayMode = false;
+        updateScheduleModeButtons();
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      btnMultiday.addEventListener('click', () => {
+        state.multiDayMode = true;
+        updateScheduleModeButtons();
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      document.getElementById('day-end-time').addEventListener('change', (e) => {
+        state.dayEndTime = e.target.value || '20:00';
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      document.getElementById('next-day-start-time').addEventListener('change', (e) => {
+        state.nextDayStartTime = e.target.value || '09:00';
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      // 巡回モード
+      const btnOneway = document.getElementById('mode-oneway');
+      const btnRoundtrip = document.getElementById('mode-roundtrip');
+      const updateModeButtons = () => {
+        if (!state.roundTrip) {
+          btnOneway.className = 'text-xs font-semibold py-1.5 rounded-lg transition bg-white text-emerald-700 shadow-sm';
+          btnRoundtrip.className = 'text-xs font-semibold py-1.5 rounded-lg transition text-slate-600 hover:text-slate-900';
+        } else {
+          btnRoundtrip.className = 'text-xs font-semibold py-1.5 rounded-lg transition bg-white text-emerald-700 shadow-sm';
+          btnOneway.className = 'text-xs font-semibold py-1.5 rounded-lg transition text-slate-600 hover:text-slate-900';
+        }
+      };
+
+      btnOneway.addEventListener('click', () => {
+        state.roundTrip = false;
+        updateModeButtons();
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      btnRoundtrip.addEventListener('click', () => {
+        state.roundTrip = true;
+        updateModeButtons();
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      document.getElementById('speed-profile').addEventListener('change', (e) => {
+        state.speedProfile = e.target.value;
+        recalculateAndRender({ skipStopsListRerender: true });
+      });
+
+      document.querySelectorAll('.bulk-stay-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = parseInt(btn.getAttribute('data-bulk-stay'), 10);
+          state.stops.forEach(s => { s.stayMin = val; });
+          recalculateAndRender();
+          showToast(`すべての駅の滞在時間を${formatMinutesDuration(val)}に設定しました`);
+        });
+      });
+
+      document.getElementById('btn-clear-stops').addEventListener('click', () => {
+        state.stops = [];
+        recalculateAndRender();
+        showToast('訪問駅リストをクリアしました');
+      });
+
+      document.getElementById('btn-tile-topo').addEventListener('click', () => setMapTile('topo'));
+      document.getElementById('btn-tile-street').addEventListener('click', () => setMapTile('street'));
+      document.getElementById('btn-fit-bounds').addEventListener('click', () => {
+        const start = getStationById(state.startStationId);
+        if (!start) return;
+        const pts = [[start.lat, start.lng], ...(state.lastResult?.orderedStops || []).map(s => [s.station.lat, s.station.lng])];
+        fitMapBounds(pts);
+      });
+
+      document.getElementById('btn-copy-route').addEventListener('click', copyRouteText);
+
+      lucide.createIcons();
+      recalculateAndRender();
+    });
+  </script>
+</body>
+</html>
